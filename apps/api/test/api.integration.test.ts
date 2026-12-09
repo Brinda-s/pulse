@@ -72,6 +72,10 @@ describe.skipIf(!adminUrl)("Pulse API (integration)", () => {
     const detail = (await app.inject({ url: `/api/incidents/${id}`, headers: auth() })).json();
     expect(detail.incident.alert_count).toBe(15);
     expect(detail.incident.severity).toBe("SEV1");
+    // Every alert is counted, but the timeline gets the opening alert plus one repeat line, not 15.
+    const alertEvents = detail.events.filter((e: { kind: string }) => e.kind === "alert");
+    expect(alertEvents).toHaveLength(2);
+    expect(alertEvents[1].body).toContain("fired again");
   });
 
   it("auto-triages new incidents with Ember using deploys, runbook and history", async () => {

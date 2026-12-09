@@ -26,6 +26,43 @@ function roomMood(status: Status, thinking: boolean): Mood {
   return ({ triggered: "alert", acknowledged: "focused", mitigated: "relieved", resolved: "celebrating" } as const)[status];
 }
 
+const isRepeat = (e: IncidentEvent) =>
+  e.kind === "alert" && (e.meta.repeat === true || e.body.startsWith("🔁 Alert fired again"));
+
+type TimelineEntry = { type: "event"; e: IncidentEvent } | { type: "repeats"; first: IncidentEvent; last: IncidentEvent; count: number };
+
+/** Collapse back-to-back repeat alerts into one row so a storm can't bury the room's notes. */
+function groupTimeline(events: IncidentEvent[]): TimelineEntry[] {
+  const out: TimelineEntry[] = [];
+  for (const e of events) {
+    const prev = out[out.length - 1];
+    if (isRepeat(e) && prev?.type === "repeats") {
+      prev.last = e;
+      prev.count += 1;
+    } else if (isRepeat(e)) {
+      out.push({ type: "repeats", first: e, last: e, count: 1 });
+    } else {
+      out.push({ type: "event", e });
+    }
+  }
+  return out;
+}
+
+function RepeatRow({ entry }: { entry: Extract<TimelineEntry, { type: "repeats" }> }) {
+  const total = typeof entry.last.meta.count === "number" ? entry.last.meta.count : null;
+  const span = clock(entry.first.created_at) === clock(entry.last.created_at) ? clock(entry.first.created_at) : `${clock(entry.first.created_at)} – ${clock(entry.last.created_at)}`;
+  return (
+    <div className="flex items-center gap-3 text-sm text-red-200/80">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800">🔁</span>
+      <span>
+        Alert fired again{entry.count > 1 ? <span className="ml-1 rounded bg-red-500/15 px-1.5 py-0.5 font-mono text-xs text-red-200">×{entry.count}</span> : null}
+        {total ? <span className="ml-2 text-xs text-zinc-500">{total} alerts total</span> : null}
+      </span>
+      <span className="ml-auto font-mono text-[10px] text-zinc-600">{span}</span>
+    </div>
+  );
+}
+
 function TimelineItem({ e }: { e: IncidentEvent }) {
   const [copied, setCopied] = useState(false);
   if (e.kind === "ember_tool") {
@@ -216,9 +253,9 @@ export function WarRoom() {
 
         <Card className="p-4">
           <div className="space-y-4">
-            {events.map((e) => (
-              <TimelineItem key={e.id} e={e} />
-            ))}
+            {groupTimeline(events).map((entry) =>
+              entry.type === "repeats" ? <RepeatRow key={`r${entry.first.id}`} entry={entry} /> : <TimelineItem key={entry.e.id} e={entry.e} />,
+            )}
             {thinking && (
               <div className="flex items-center gap-3 text-sm text-orange-300/80">
                 <Ember mood="thinking" size={32} />

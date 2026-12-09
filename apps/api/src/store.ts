@@ -13,6 +13,9 @@ export class HttpError extends Error {
   }
 }
 
+/** Repeats of an open incident's alert write at most one timeline line per window. */
+export const REPEAT_WINDOW_MINUTES = 5;
+
 const INCIDENT_SELECT = `
   SELECT i.*, s.slug AS service_slug, s.name AS service_name
   FROM incidents i LEFT JOIN services s ON s.id = i.service_id`;
@@ -222,13 +225,48 @@ export class Store {
     const id = existing.rows[0]?.id;
     if (!id) return { incident: null, created: false }; // "resolved" for an incident already closed
     if (alert.status === "firing") {
-      await this.db.query("UPDATE incidents SET alert_count = alert_count + 1 WHERE id = $1", [id]);
-      await this.addEvent(id, "alert", "alertmanager", `🔁 Alert fired again: ${titleOf(alert)}`);
+      await this.recordRepeat(id, titleOf(alert));
     } else {
       await this.addEvent(id, "alert", "alertmanager", `✅ Alert cleared: ${titleOf(alert)}`);
     }
     await this.announce(id);
     return { incident: await this.getIncident(id), created: false };
+  }
+
+  /**
+   * Count every repeat, but write at most one "fired again" line per incident per window.
+   * An alert storm shouldn't bury the humans' notes. The UPDATE takes the incident's row
+   * lock, so concurrent repeats queue up and only the first in a window inserts.
+   */
+  private async recordRepeat(id: number, title: string) {
+    const client = await this.db.connect();
+    let event: IncidentEvent | undefined;
+    try {
+      await client.query("BEGIN");
+      const counted = await client.query<{ alert_count: number }>(
+        "UPDATE incidents SET alert_count = alert_count + 1 WHERE id = $1 RETURNING alert_count",
+        [id],
+      );
+      const total = counted.rows[0]!.alert_count;
+      const inserted = await client.query<IncidentEvent>(
+        `INSERT INTO incident_events (incident_id, kind, author, body, meta)
+         SELECT $1, 'alert', 'alertmanager', $2, $3
+         WHERE NOT EXISTS (
+           SELECT 1 FROM incident_events
+           WHERE incident_id = $1 AND kind = 'alert' AND meta->>'repeat' = 'true'
+             AND created_at > now() - make_interval(mins => $4))
+         RETURNING *`,
+        [id, `🔁 Alert fired again: ${title} (${total} total)`, JSON.stringify({ repeat: true, count: total }), REPEAT_WINDOW_MINUTES],
+      );
+      event = inserted.rows[0];
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (event) await this.bus.publish({ room: `incident:${id}`, payload: { type: "event", event } });
   }
 
   async transition(id: number, to: Status, actor: string, note?: string): Promise<Incident> {
