@@ -10,11 +10,12 @@ import { Store, HttpError } from "./store.js";
 import { Ember } from "./ember/ember.js";
 import { apiRoutes } from "./routes/api.js";
 import { registerWs } from "./ws.js";
+import { withRedaction } from "./logging.js";
 
 export async function buildApp(deps: { config: Config; db: Db; bus: Bus; logger?: boolean | object }) {
   const { config, db, bus } = deps;
   const app = Fastify({
-    logger: deps.logger ?? { level: config.LOG_LEVEL },
+    logger: withRedaction(deps.logger, config.LOG_LEVEL),
     genReqId: () => crypto.randomUUID(),
   });
 
