@@ -1,0 +1,17 @@
+{
+  "name": "pulse",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Real-time incident war room with Ember, an AI on-call teammate",
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/api & npm run dev --workspace apps/web",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "infra:up": "docker compose up -d postgres redis",
+    "infra:down": "docker compose down",
+    "simulate": "npm run simulate --workspace apps/api"
+  },
+  "engines": { "node": ">=22" }
+}

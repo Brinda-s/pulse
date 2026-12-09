@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html { color-scheme: dark; }
+body { @apply bg-zinc-950 text-zinc-100 antialiased; }
+
+/* Ember motion, one personality per mood */
+.ember-outer { transform-origin: 50% 100%; }
+.ember-calm .ember-outer { animation: sway 3.2s ease-in-out infinite; }
+.ember-focused .ember-outer { animation: sway 1.6s ease-in-out infinite; }
+.ember-alert .ember-outer { animation: flicker .35s steps(2) infinite; }
+.ember-relieved .ember-outer { animation: sway 4.5s ease-in-out infinite; }
+.ember-celebrating { animation: bounce 0.9s ease-in-out infinite; }
+.ember-thinking { animation: bob 1.8s ease-in-out infinite; }
+.ember-sparkles { animation: twinkle 1.2s ease-in-out infinite; }
+.ember-glow { animation: glow 2.4s ease-in-out infinite; }
+.thinking-dot { animation: dot 0.9s ease-in-out infinite; }
+
+@keyframes sway { 0%,100% { transform: skewX(-2deg) scaleY(1); } 50% { transform: skewX(2deg) scaleY(1.04); } }
+@keyframes flicker { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(1.03, 1.07) skewX(3deg); } }
+@keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8%); } }
+@keyframes bob { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-4%) rotate(2deg); } }
+@keyframes twinkle { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
+@keyframes glow { 0%,100% { opacity: .7; } 50% { opacity: 1; } }
+@keyframes dot { 0%,100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-3px); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ember-outer, .ember-celebrating, .ember-thinking, .ember-sparkles, .ember-glow, .thinking-dot { animation: none !important; }
+}
+
+/* Markdown from Ember */
+.prose-ember { @apply text-sm leading-relaxed text-zinc-200; }
+.prose-ember p { @apply my-1.5; }
+.prose-ember strong { @apply font-semibold text-orange-200; }
+.prose-ember ul { @apply my-1.5 list-disc pl-5; }
+.prose-ember ol { @apply my-1.5 list-decimal pl-5; }
+.prose-ember li { @apply my-0.5; }
+.prose-ember h2 { @apply mt-4 mb-1 text-sm font-semibold uppercase tracking-wide text-orange-300; }
+.prose-ember code { @apply rounded bg-zinc-800 px-1 py-0.5 font-mono text-[0.8em] text-orange-100; }
+.prose-ember input[type="checkbox"] { @apply mr-1.5 accent-orange-400; }
