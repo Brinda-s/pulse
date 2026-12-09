@@ -5,7 +5,7 @@ import { buildApp } from "./app.js";
 import { seedIfEmpty } from "./db/seed.js";
 
 const config = loadConfig();
-const db = createPool(config.DATABASE_URL);
+const db = createPool(config.DATABASE_URL, (err) => console.error(`postgres connection lost (${err.message}); will reconnect on next query`));
 const bus = createBus(config.REDIS_URL);
 
 const applied = await migrate(db);

@@ -49,6 +49,18 @@ export class RedisBus implements Bus {
   constructor(url: string) {
     this.pub = new Redis(url, { lazyConnect: false, maxRetriesPerRequest: 3 });
     this.sub = new Redis(url, { lazyConnect: false, maxRetriesPerRequest: 3 });
+    // ioredis reconnects on its own; log once per outage instead of an unhandled-error flood.
+    let down = false;
+    for (const conn of [this.pub, this.sub]) {
+      conn.on("error", (err: Error) => {
+        if (!down) console.error(`redis unavailable (${err.message || "connection refused"}); retrying`);
+        down = true;
+      });
+      conn.on("ready", () => {
+        if (down) console.error("redis reconnected");
+        down = false;
+      });
+    }
     void this.sub.subscribe(CHANNEL);
     this.sub.on("message", (_channel: string, raw: string) => {
       const msg = JSON.parse(raw) as BusMessage;

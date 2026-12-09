@@ -106,18 +106,29 @@ export function Dashboard() {
   });
 
   const o = overview.data;
+  const loadError = (overview.error ?? incidents.error) as Error | null;
   return (
     <div className="space-y-6">
+      {loadError && (
+        <div role="alert" className="flex items-center gap-3 rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-200 ring-1 ring-red-500/30">
+          <span>
+            Can't load data from the Pulse API ({loadError.message}). Is Postgres running? Try <code className="font-mono">npm run infra:up</code>.
+          </span>
+          <Button className="ml-auto" onClick={() => void qc.invalidateQueries()}>
+            Retry
+          </Button>
+        </div>
+      )}
       <section className="flex flex-col gap-6 rounded-2xl bg-gradient-to-br from-zinc-900 to-zinc-950 p-6 ring-1 ring-zinc-800 md:flex-row md:items-center">
-        <Ember mood={o?.mood ?? "calm"} size={104} />
+        <Ember mood={loadError ? "alert" : (o?.mood ?? "calm")} size={104} />
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-semibold">Ember</h1>
             <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400 ring-1 ring-zinc-700">
-              {o?.emberMode === "live" ? "Claude · live" : "offline heuristics"}
+              {o ? (o.emberMode === "live" ? "Claude · live" : "offline heuristics") : "connecting…"}
             </span>
           </div>
-          <p className="mt-1 text-lg text-zinc-300">{o?.moodLine ?? "Warming up…"}</p>
+          <p className="mt-1 text-lg text-zinc-300">{loadError ? "I can't reach the API right now." : (o?.moodLine ?? "Warming up…")}</p>
           <p className="mt-1 text-sm text-zinc-500">Ember triages every new incident, digs through deploys, runbooks and history, and drafts your postmortem.</p>
         </div>
         <div className="flex flex-col gap-2">

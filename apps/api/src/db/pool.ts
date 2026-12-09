@@ -8,8 +8,19 @@ pg.types.setTypeParser(20, (v) => Number(v));
 
 export type Db = pg.Pool;
 
-export function createPool(url: string): Db {
-  return new pg.Pool({ connectionString: url, max: 10 });
+export function createPool(url: string, onError: (err: Error) => void = (err) => console.error("pg pool error", err.message)): Db {
+  // Fail fast when Postgres is unreachable instead of hanging requests forever.
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: 10,
+    connectionTimeoutMillis: 3_000,
+    statement_timeout: 10_000,
+  });
+  // An idle client dying (Postgres restart, failover, network blip) emits 'error' on the pool.
+  // Without a listener Node treats it as fatal and the whole API crashes; the pool
+  // already discards the broken client and reconnects on the next query.
+  pool.on("error", onError);
+  return pool;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));

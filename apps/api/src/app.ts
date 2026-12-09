@@ -34,10 +34,13 @@ export async function buildApp(deps: { config: Config; db: Db; bus: Bus; logger?
   app.addHook("onClose", async () => ember.drain());
 
   app.get("/healthz", async () => ({ ok: true }));
+  // Each dependency check gets its own deadline so a dead dependency reads as "not ready", not a hang.
+  const within = <T,>(p: Promise<T>, ms: number, fallback: T) =>
+    Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
   app.get("/readyz", async (_req, reply) => {
     const [dbOk, busOk] = await Promise.all([
-      db.query("SELECT 1").then(() => true, () => false),
-      bus.ping(),
+      within(db.query("SELECT 1").then(() => true, () => false), 2_000, false),
+      within(bus.ping(), 2_000, false),
     ]);
     return reply.code(dbOk && busOk ? 200 : 503).send({ db: dbOk, bus: busOk ? bus.kind : false, ember: ember.mode });
   });
