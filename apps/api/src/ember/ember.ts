@@ -12,6 +12,14 @@ export type EmberTask =
   | { kind: "postmortem" };
 
 const LOCK_TTL_MS = 3 * 60_000;
+const MAX_TOOL_ROUNDS = 8;
+
+/** Claude's loop ended before a final answer (hit the step limit or the output cap). */
+export class EmberIncomplete extends Error {
+  constructor(readonly stopReason: string) {
+    super(`Ember stopped before finishing (${stopReason})`);
+  }
+}
 
 export class Ember {
   private client: Anthropic | null;
@@ -77,7 +85,11 @@ export class Ember {
     } catch (err) {
       this.log.error({ err, incidentId, task: task.kind }, "ember run failed");
       const reason =
-        err instanceof Anthropic.AuthenticationError
+        err instanceof EmberIncomplete
+          ? err.stopReason === "tool_use"
+            ? `I used all ${MAX_TOOL_ROUNDS} lookup rounds without reaching an answer. Try a narrower question.`
+            : "My answer got cut off before I finished. Try again."
+          : err instanceof Anthropic.AuthenticationError
           ? "I couldn't authenticate with Claude. Check the API key."
           : err instanceof Anthropic.RateLimitError
             ? "I'm being rate limited. Try again in a minute."
@@ -107,11 +119,16 @@ export class Ember {
       // On a policy decline, let the API retry on its default fallback model in the same call.
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      max_iterations: 8,
+      max_iterations: MAX_TOOL_ROUNDS,
     });
 
     if (final.stop_reason === "refusal") {
       throw new HttpError(422, "Claude declined this request");
+    }
+    // The runner returns the last message even when it stops early (step limit, length cap).
+    // Posting that would show a half-finished thought as Ember's answer.
+    if (final.stop_reason !== "end_turn" && final.stop_reason !== "stop_sequence") {
+      throw new EmberIncomplete(final.stop_reason ?? "unknown");
     }
     const text = final.content
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
