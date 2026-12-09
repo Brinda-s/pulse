@@ -89,6 +89,19 @@ describe.skipIf(!adminUrl)("Pulse API (integration)", () => {
     expect(events.filter((e: { kind: string }) => e.kind === "ember_tool").length).toBeGreaterThanOrEqual(3);
   });
 
+  it("recognises a bad deploy that was rolled back before and is live again", async () => {
+    const first = (await app.inject({ method: "POST", url: "/api/simulate", payload: { scenario: "search-memory" }, headers: auth() })).json();
+    await waitForEvent(first.incidentId, "ember");
+    await app.inject({ method: "POST", url: `/api/incidents/${first.incidentId}/status`, headers: auth(), payload: { status: "resolved", note: "Rolled back v5.3.0; cache size exceeded the memory limit" } });
+
+    const again = (await app.inject({ method: "POST", url: "/api/simulate", payload: { scenario: "search-memory" }, headers: auth() })).json();
+    expect(again.created).toBe(true);
+    const triage = await waitForEvent(again.incidentId, "ember");
+    expect(triage.body).toContain(`already rolled back in #${first.incidentId}`);
+    expect(triage.body).toContain("Confidence: high");
+    expect(triage.body).toMatch(/Roll back v5\.3\.0 again/);
+  });
+
   it("enforces the lifecycle and stamps timestamps", async () => {
     const created = await app.inject({ method: "POST", url: "/api/incidents", headers: auth(), payload: { title: "Manual test incident", severity: "SEV3", service: "search" } });
     expect(created.statusCode).toBe(201);

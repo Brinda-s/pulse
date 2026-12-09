@@ -101,7 +101,8 @@ export class Store {
               round(similarity(i.title || ' ' || i.summary || ' ' || coalesce(i.resolution, ''), $1)::numeric, 3)::float AS score
        FROM incidents i LEFT JOIN services s ON s.id = i.service_id
        WHERE i.status = 'resolved' AND i.id <> coalesce($2, -1)
-       ORDER BY score DESC LIMIT $3`,
+       ORDER BY score DESC, i.created_at DESC -- equal scores: the most recent precedent wins
+       LIMIT $3`,
       [query, excludeId ?? null, limit],
     );
     return rows.filter((r) => r.score > 0.05);

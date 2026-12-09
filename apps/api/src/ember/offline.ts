@@ -11,8 +11,30 @@ type Similar = Awaited<ReturnType<Store["similarIncidents"]>>;
 
 const ago = (iso: string) => {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
   return mins < 60 ? `${mins}m ago` : `${Math.round(mins / 60)}h ago`;
 };
+
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** True if a resolution note names this exact version ("v2.14.1" must not match "v2.14.10"). */
+export function mentionsVersion(text: string | null | undefined, version: string): boolean {
+  if (!text) return false;
+  return new RegExp(`(?<![\\w.])${escapeRe(version)}(?!\\.?\\d|\\w)`, "i").test(text);
+}
+
+/**
+ * Put precedents whose fix names a currently deployed version first: they are the
+ * strongest evidence there is. Returns the reordered list and, if found, the regression:
+ * a past incident fixed by rolling back the very version that is live again now.
+ */
+export function rankPrecedents<T extends { resolution: string | null }>(similar: T[], deploys: Pick<Deploy, "version">[]) {
+  const names = (s: T) => deploys.some((d) => mentionsVersion(s.resolution, d.version));
+  const ranked = [...similar.filter(names), ...similar.filter((s) => !names(s))];
+  const latest = deploys[0];
+  const regression = latest ? similar.find((s) => mentionsVersion(s.resolution, latest.version)) : undefined;
+  return { ranked, regression };
+}
 
 async function gather(store: Store, incident: Incident) {
   const trace = (body: string, tool: string) => store.addEvent(incident.id, "ember_tool", "Ember", body, { tool });
@@ -27,9 +49,10 @@ async function gather(store: Store, incident: Incident) {
     await trace(`Opened the ${incident.service_slug} runbook`, "get_service_runbook");
   }
   const query = `${incident.title} ${incident.service_slug ?? ""}`;
-  const similar = await store.similarIncidents(query, incident.id, 3);
+  const { ranked, regression } = rankPrecedents(await store.similarIncidents(query, incident.id, 6), deploys);
+  const similar = ranked.slice(0, 3);
   await trace(`Searched past incidents for “${query.trim()}” (${similar.length} match${similar.length === 1 ? "" : "es"})`, "search_similar_incidents");
-  return { events, deploys, service, similar };
+  return { events, deploys, service, similar, regression };
 }
 
 function runbookSteps(service: Service | null): string[] {
@@ -52,15 +75,24 @@ function seenBefore(similar: Similar): string {
 function triage(incident: Incident, d: Awaited<ReturnType<typeof gather>>): string {
   const deploy = d.deploys[0];
   const firstEvent = d.events[0];
-  const cause = deploy
-    ? `deploy **${deploy.version}** to ${deploy.service_slug} (${ago(deploy.deployed_at)}: “${deploy.summary}”) is the prime suspect. Confidence: medium.`
-    : d.similar[0]
-      ? `this looks like a repeat of #${d.similar[0].id} (“${d.similar[0].title}”). Confidence: low.`
-      : "not clear yet; no recent deploys and no close historical match. Confidence: low.";
+  const reg = d.regression;
+  const cause =
+    deploy && reg
+      ? `deploy **${deploy.version}** to ${deploy.service_slug} (${ago(deploy.deployed_at)}: “${deploy.summary}”). **This exact version was already rolled back in #${reg.id}** (“${reg.resolution}”), so it looks like it was redeployed. Confidence: high.`
+      : deploy
+        ? `deploy **${deploy.version}** to ${deploy.service_slug} (${ago(deploy.deployed_at)}: “${deploy.summary}”) is the prime suspect. Confidence: medium.`
+        : d.similar[0]
+          ? `this looks like a repeat of #${d.similar[0].id} (“${d.similar[0].title}”). Confidence: low.`
+          : "not clear yet; no recent deploys and no close historical match. Confidence: low.";
+  const top = d.similar[0];
   const steps = [
-    ...(deploy ? [`Compare error rates before/after ${deploy.version}; if they line up, roll back.`] : []),
+    ...(deploy && reg
+      ? [`Roll back ${deploy.version} again, then block it from redeploying until the fix from #${reg.id} ships.`, `Find out how ${deploy.version} got redeployed (pipeline retry? stale branch?).`]
+      : deploy
+        ? [`Compare error rates before/after ${deploy.version}; if they line up, roll back.`]
+        : []),
     ...runbookSteps(d.service),
-    ...(d.similar[0]?.resolution ? [`Try what fixed #${d.similar[0].id}: ${d.similar[0].resolution}`] : []),
+    ...(top?.resolution && top.id !== reg?.id ? [`Try what fixed #${top.id}: ${top.resolution}`] : []),
     "Post a status update to stakeholders within 15 minutes.",
   ].slice(0, 5);
   // Markdown blocks separated by blank lines so each section renders on its own.
@@ -68,7 +100,7 @@ function triage(incident: Incident, d: Awaited<ReturnType<typeof gather>>): stri
     `**Likely cause:** ${cause}`,
     [
       `**Evidence**`,
-      `- ${incident.alert_count || 1} alert(s) on ${incident.service_name ?? "an unknown service"}${firstEvent ? `, first at ${new Date(firstEvent.created_at).toISOString().slice(11, 16)} UTC` : ""}`,
+      `- ${incident.alert_count || 1} alert(s) on ${incident.service_name ?? "an unknown service"}${firstEvent ? `, first ${ago(firstEvent.created_at)}` : ""}`,
       deploy ? `- ${d.deploys.length} deploy(s) to ${deploy.service_slug} in the last 24h, latest by ${deploy.author}` : `- No deploys to this service in the last 24h`,
       d.service ? `- ${d.service.name} is tier ${d.service.tier}, owned by ${d.service.owner_team}` : `- Service has no runbook on file`,
     ].join("\n"),

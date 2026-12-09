@@ -64,3 +64,27 @@ describe("Ember mood", () => {
     expect(roomMood({ status: "resolved", severity: "SEV1" }, true)).toBe("thinking");
   });
 });
+
+import { mentionsVersion, rankPrecedents } from "../src/ember/offline.js";
+
+describe("Ember precedent ranking", () => {
+  it("matches an exact version only", () => {
+    expect(mentionsVersion("Rolled back v2.14.1; retries had no backoff", "v2.14.1")).toBe(true);
+    expect(mentionsVersion("Rolled back v2.14.1.", "v2.14.1")).toBe(true);
+    expect(mentionsVersion("Rolled back v2.14.10", "v2.14.1")).toBe(false);
+    expect(mentionsVersion("Rolled back v12.14.1", "v2.14.1")).toBe(false);
+    expect(mentionsVersion(null, "v2.14.1")).toBe(false);
+  });
+
+  it("puts the incident fixed by rolling back the live version first and flags the regression", () => {
+    const similar = [
+      { id: 13, resolution: "Rolled back v2.12.3; N+1 query" },
+      { id: 22, resolution: "Rolled back v2.14.1; no backoff" },
+      { id: 1, resolution: "Rolled back v2.11.0" },
+    ];
+    const { ranked, regression } = rankPrecedents(similar, [{ version: "v2.14.1" }]);
+    expect(ranked.map((s) => s.id)).toEqual([22, 13, 1]);
+    expect(regression?.id).toBe(22);
+    expect(rankPrecedents(similar, [{ version: "v9.9.9" }]).regression).toBeUndefined();
+  });
+});
